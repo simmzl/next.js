@@ -48,27 +48,36 @@ rustflags = [
 linker = "rust-lld"
 rustflags = ["-Ctarget-feature=+crt-static"]
 
-# Why `linker-flavor=gnu-lld-cc` instead of `linker = "rust-lld"`?
+# Linux (all targets): use lld for linking and enable Identical Code Folding
+# to merge monomorphized functions with identical machine code.
+# ICF reduces binary size and improves i-cache utilization.
+# Not available on macOS (Apple linker). Windows lld enables /OPT:ICF by default.
+# https://github.com/rust-lang/rust/pull/99062
 #
-# `linker = "rust-lld"` invokes lld directly, bypassing the cc linker driver.
-# This fails because lld alone can't find system libraries (-lgcc_s, -lc) and
-# doesn't understand -Wl, prefixed args from crate build scripts.
-# `gnu-lld-cc` + `link-self-contained=+linker` routes lld through cc, which
-# resolves library paths and translates -Wl, args.
+# Why `gnu-lld-cc` instead of `-Clink-arg=-fuse-ld=lld`?
 #
-# On x86_64-unknown-linux-gnu, this is already the nightly default since
-# Rust 1.90, so no explicit config is needed for GNU targets.
-# Not yet default on aarch64-unknown-linux-gnu or any musl target.
+# `-fuse-ld=lld` is a GCC 9+ / clang flag. Our CI docker containers ship
+# ancient GCC 4.8.5 which doesn't recognize it. `gnu-lld-cc` avoids this
+# entirely: rustc places a `ld` symlink (pointing to rust-lld) in a self-
+# contained directory, then adds `-B <that-dir>` to the GCC command line.
+# GCC has supported `-B` since forever — it finds `ld` in the `-B` directory,
+# which is actually lld. No `-fuse-ld=lld` ever reaches GCC.
+#
+# On x86_64-unknown-linux-gnu with Rust 1.90+, gnu-lld-cc is already the
+# nightly default, so this is redundant on modern toolchains but necessary
+# for the older nightly inside our docker images.
 # https://blog.rust-lang.org/2025/09/01/rust-lld-on-1.90.0-stable/
+[target.'cfg(target_os = "linux")']
+rustflags = [
+  "-Clinker-flavor=gnu-lld-cc",
+  "-Clink-arg=-Wl,--icf=all",
+]
 
 # Musl targets: disable static CRT linking (we produce dynamic .node shared
-# libraries, not static binaries) and use rust-lld via the cc linker driver.
-# Like GNU targets, `linker = "rust-lld"` doesn't work (can't find -lc, -lgcc_s,
-# and doesn't understand -Wl, prefixed args).
+# libraries, not static binaries).
 [target.'cfg(all(target_os = "linux", target_env = "musl"))']
 rustflags = [
   "-Ctarget-feature=-crt-static",
-  "-Clinker-flavor=gnu-lld-cc",
 ]
 
 # aarch64-musl: cross-compiled from x86_64, so self-contained rust-lld won't

@@ -294,19 +294,10 @@ jobs:
             apt-get update
             apt-get install -y --no-install-recommends pkg-config dav1d libdav1d-dev ${{ matrix.extra_apt_packages }}
 
-            # Ensure ld.lld is available for -fuse-ld=lld (these docker images
-            # ship ancient GNU ld that doesn't support --icf=all or other modern flags).
-            if command -v lld >/dev/null 2>&1 && ! command -v ld.lld >/dev/null 2>&1; then
-              ln -sf "$(command -v lld)" /usr/local/bin/ld.lld
-            fi
-
             # Cross-compilation toolchain for musl/aarch64
             if [ "${{ matrix.abi }}" = "musl" ] && [ "${{ matrix.arch }}" = "aarch64" ]; then
               wget -qO- "https://github.com/napi-rs/napi-rs/releases/download/linux-musl-cross%4010/aarch64-linux-musl-cross.tgz" | tar xz -C /
               export PATH="/aarch64-linux-musl-cross/bin:$PATH"
-              # -fuse-ld=lld makes gcc look for 'ld.lld' in its toolchain bin dir.
-              # Create the symlink so the cross-compiler finds host lld.
-              ln -sf /usr/bin/lld /aarch64-linux-musl-cross/aarch64-linux-musl/bin/ld.lld
             fi
 
             # Set per-target compiler from matrix vars (CC_<target>, CXX_<target>, CFLAGS_<target>)
